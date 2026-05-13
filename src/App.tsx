@@ -58,22 +58,25 @@ const GlobalAmbientSystem = () => {
 
 const VIEWPORT_ONCE = { once: true as const, amount: 0.15 as const, margin: '0px 0px -12% 0px' as const };
 
-const DecideCardSwitcher = ({ cards }: { cards: any[] }) => {
-  const [activeIndex, setActiveIndex] = useState(0);
+const DecideCardSwitcher = ({ cards, activeIndex }: { cards: any[], activeIndex?: number }) => {
+  const [internalIndex, setInternalIndex] = useState(0);
+  
+  const currentIndex = activeIndex !== undefined ? activeIndex : internalIndex;
   
   useEffect(() => {
+    if (activeIndex !== undefined) return;
     const timer = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % cards.length);
+      setInternalIndex((prev) => (prev + 1) % cards.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [cards.length]);
+  }, [cards.length, activeIndex]);
 
   return (
     <div className="decide-card-switcher">
       <div className="decide-card-main">
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeIndex}
+            key={currentIndex}
             initial={{ opacity: 0, x: 20, filter: 'blur(8px)' }}
             animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
             exit={{ opacity: 0, x: -20, filter: 'blur(8px)' }}
@@ -81,10 +84,10 @@ const DecideCardSwitcher = ({ cards }: { cards: any[] }) => {
             className="decide-card"
           >
             <div className="decide-card-header">
-              <span className="decide-card-num">{cards[activeIndex].id}</span>
-              <strong className="decide-card-title">{cards[activeIndex].title}</strong>
+              <span className="decide-card-num">{cards[currentIndex].id}</span>
+              <strong className="decide-card-title">{cards[currentIndex].title}</strong>
             </div>
-            <p className="decide-card-desc">{cards[activeIndex].desc}</p>
+            <p className="decide-card-desc">{cards[currentIndex].desc}</p>
           </motion.div>
         </AnimatePresence>
       </div>
@@ -92,17 +95,18 @@ const DecideCardSwitcher = ({ cards }: { cards: any[] }) => {
         {cards.map((card, i) => (
           <button
             key={card.id}
-            onClick={() => setActiveIndex(i)}
-            className={`decide-nav-item ${i === activeIndex ? 'is-active' : ''}`}
+            onClick={() => activeIndex === undefined && setInternalIndex(i)}
+            className={`decide-nav-item ${i === currentIndex ? 'is-active' : ''}`}
             aria-label={`View step ${card.id}`}
+            style={{ cursor: activeIndex !== undefined ? 'default' : 'pointer' }}
           >
             <div className="decide-nav-bar">
-              {i === activeIndex && (
+              {i === currentIndex && (
                 <motion.div 
                   className="decide-nav-progress"
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
-                  transition={{ duration: 4.5, ease: "linear" }}
+                  transition={{ duration: activeIndex !== undefined ? 0 : 4.5, ease: "linear" }}
                   style={{ transformOrigin: 'left' }}
                 />
               )}
@@ -135,6 +139,9 @@ export default function App() {
   const [scoreStarted, setScoreStarted] = useState(false);
   const [approvedVisible, setApprovedVisible] = useState(false);
   const [pipelineComplete, setPipelineComplete] = useState(false);
+
+  const decideRef = useRef<HTMLDivElement>(null);
+  const [decideIndex, setDecideIndex] = useState(0);
 
   const reducedMotion = useReducedMotion();
   const reduce = reducedMotion === true;
@@ -379,9 +386,31 @@ export default function App() {
           nav.removeAttribute('data-scrolled');
         }
       }
+      
+      // Decide Section Scroll Logic
+      if (decideRef.current) {
+        const rect = decideRef.current.getBoundingClientRect();
+        const wh = window.innerHeight;
+        // Check if top of decide section is at or above viewport top,
+        // and bottom is below viewport top
+        if (rect.top <= 0 && rect.bottom >= wh) {
+          const scrolled = -rect.top;
+          const scrollableDistance = rect.height - wh;
+          if (scrollableDistance > 0) {
+            let progress = scrolled / scrollableDistance;
+            progress = Math.max(0, Math.min(1, progress));
+            const newIndex = Math.min(2, Math.max(0, Math.floor(progress * 3)));
+            setDecideIndex(newIndex);
+          }
+        } else if (rect.top > 0) {
+          setDecideIndex(0);
+        } else if (rect.bottom < wh) {
+          setDecideIndex(2);
+        }
+      }
     };
     
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
 
     return () => {
@@ -696,8 +725,11 @@ export default function App() {
     whileInView="visible"
     viewport={VIEWPORT_ONCE}
     variants={sectionVariants}
+    ref={decideRef}
+    style={{ height: '400vh', position: 'relative' }}
   >
-    <motion.div className="stage-inner split" variants={staggerContainer} initial="hidden" whileInView="visible" viewport={VIEWPORT_ONCE}>
+    <div style={{ position: 'sticky', top: 'var(--nav-scroll-offset, 0px)', height: 'calc(100vh - var(--nav-scroll-offset, 0px))', display: 'flex', alignItems: 'center' }}>
+      <div className="stage-inner split" style={{ width: '100%' }}>
       <motion.div className="split-copy" variants={staggerItem}>
         <div className="eyebrow">01 · Decide</div>
         <h2>Score every idea.<br />Build only the right ones.</h2>
@@ -722,6 +754,7 @@ export default function App() {
               desc: 'Promoted ideas flow directly into the governed pipeline — Idea → Validating → Blueprinted → In Factory → Live.'
             }
           ]} 
+          activeIndex={decideIndex}
         />
       </motion.div>
       <motion.div className="split-art" variants={staggerItem}>
@@ -735,7 +768,8 @@ export default function App() {
           </Suspense>
         </div>
       </motion.div>
-    </motion.div>
+      </div>
+    </div>
   </motion.section>
 
 
